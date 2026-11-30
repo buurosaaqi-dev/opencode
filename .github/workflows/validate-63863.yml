@@ -1,0 +1,40 @@
+name: Validate issue 63863 fix
+on:
+  push:
+    branches: [validate-root-location]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+      - name: Verify regression fails without the fix
+        shell: bash
+        run: |
+          git show HEAD~4:packages/server/src/location.ts > packages/server/src/location.ts
+          git show HEAD~4:packages/server/src/handlers/session.ts > packages/server/src/handlers/session.ts
+          trap 'git restore packages/server/src/location.ts packages/server/src/handlers/session.ts' EXIT
+          set +e
+          (cd packages/server && NO_COLOR=1 bun run test test/root-location.test.ts) > "$RUNNER_TEMP/root-baseline.log" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/root-baseline.log"
+          test "$status" -ne 0
+          grep -E 'Received: */|Received: *"/"' "$RUNNER_TEMP/root-baseline.log"
+      - name: Verify fixed regression
+        working-directory: packages/server
+        run: bun run test test/root-location.test.ts
+      - name: Check server types
+        working-directory: packages/server
+        run: bun run typecheck
