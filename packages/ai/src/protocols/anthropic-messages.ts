@@ -1208,6 +1208,12 @@ const onContentBlockStart = (
 
   if (block.type === "tool_use" || block.type === "server_tool_use") {
     if (event.index === undefined || !block.id) return [state, NO_EVENTS]
+    const name = block.name ?? ""
+    const providerExecuted = block.type === "server_tool_use"
+    // Some relays repeat content_block_start for an open tool block; keep buffered deltas intact.
+    if (ToolStream.isOpen(state.tools, event.index, { id: block.id, name, providerExecuted })) {
+      return [state, NO_EVENTS]
+    }
     const events: LLMEvent[] = []
     const lifecycle = Lifecycle.stepStart(state.lifecycle, events)
     return [
@@ -1216,20 +1222,20 @@ const onContentBlockStart = (
         lifecycle,
         tools: ToolStream.start(state.tools, event.index, {
           id: block.id,
-          name: block.name ?? "",
+          name,
           input:
             block.input !== undefined && (!ProviderShared.isRecord(block.input) || Object.keys(block.input).length > 0)
               ? ProviderShared.encodeJson(block.input)
               : undefined,
-          providerExecuted: block.type === "server_tool_use",
+          providerExecuted,
         }),
       },
       [
         ...events,
         LLMEvent.toolInputStart({
           id: block.id,
-          name: block.name ?? "",
-          providerExecuted: block.type === "server_tool_use" ? true : undefined,
+          name,
+          providerExecuted: providerExecuted ? true : undefined,
         }),
       ],
     ]

@@ -249,4 +249,17 @@ describe("ToolStream", () => {
       })
     }),
   )
+
+  test("matches open tools only when key, id, name, and execution mode match", () => {
+    const tools = ToolStream.start(ToolStream.empty<number>(), 0, {
+      id: "call_1",
+      name: "lookup",
+    })
+
+    expect(ToolStream.isOpen(tools, 0, { id: "call_1", name: "lookup" })).toBe(true)
+    expect(ToolStream.isOpen(tools, 0, { id: "call_2", name: "lookup" })).toBe(false)
+    expect(ToolStream.isOpen(tools, 0, { id: "call_1", name: "other" })).toBe(false)
+    expect(ToolStream.isOpen(tools, 0, { id: "call_1", name: "lookup", providerExecuted: true })).toBe(false)
+    expect(ToolStream.isOpen(tools, 1, { id: "call_1", name: "lookup" })).toBe(false)
+  })
 })

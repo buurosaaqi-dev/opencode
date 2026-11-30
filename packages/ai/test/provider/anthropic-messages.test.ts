@@ -2007,6 +2007,40 @@ describe("Anthropic Messages route", () => {
     }),
   )
 
+  it.effect("dedupes repeated tool_use content_block_start events and keeps buffered input deltas", () =>
+    Effect.gen(function* () {
+      const body = sseEvents(
+        { type: "message_start", message: { usage: { input_tokens: 5 } } },
+        { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "call_dup", name: "lookup" } },
+        { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "call_dup", name: "lookup" } },
+        { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"query"' } },
+        { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "call_dup", name: "lookup" } },
+        { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: ':"weather"}' } },
+        { type: "content_block_stop", index: 0 },
+        { type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 1 } },
+        { type: "message_stop" },
+      )
+      const response = yield* LLMClient.generate({
+        ...request,
+        tools: [ToolDefinition.make({ name: "lookup", description: "Lookup data", inputSchema: { type: "object" } })],
+      }).pipe(Effect.provide(fixedResponse(body)))
+
+      expect(response.events.filter((event) => event.type === "tool-input-start")).toEqual([
+        { type: "tool-input-start", id: "call_dup", name: "lookup" },
+      ])
+      expect(response.toolCalls).toEqual([
+        {
+          type: "tool-call",
+          id: "call_dup",
+          name: "lookup",
+          input: { query: "weather" },
+          providerExecuted: undefined,
+          providerMetadata: undefined,
+        },
+      ])
+    }),
+  )
+
   it.effect("ignores tool input deltas without a matching tool start", () =>
     Effect.gen(function* () {
       const response = yield* LLMClient.generate(request).pipe(

@@ -305,7 +305,28 @@ export const createLLMEventPublisher = (bus: Pick<Bus.Interface, "publish">, inp
     readonly name: string
     readonly providerExecuted?: boolean
   }) {
-    if (tools.has(event.id)) return yield* Effect.die(new Error(`Duplicate tool input start: ${event.id}`))
+    const existing = tools.get(event.id)
+    if (existing) {
+      if (existing.name !== event.name)
+        return yield* Effect.die(
+          new Error(`Tool input name changed for ${event.id}: ${existing.name} -> ${event.name}`),
+        )
+      if (
+        existing.called ||
+        existing.settled ||
+        existing.malformed ||
+        !toolInput.has(event.id) ||
+        existing.providerExecuted !== (event.providerExecuted === true)
+      )
+        return yield* Effect.die(new Error(`Duplicate tool input start: ${event.id}`))
+      yield* Effect.logWarning("ignoring duplicate tool input start", {
+        sessionID: input.sessionID,
+        assistantMessageID,
+        id: event.id,
+        name: event.name,
+      })
+      return existing
+    }
     yield* startAssistant()
     const tool: ToolState = {
       name: event.name,

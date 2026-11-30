@@ -128,6 +128,21 @@ const appendTool = <K extends StreamKey>(
 export const isError = <K extends StreamKey>(result: AppendOutcome<K> | AIError): result is AIError =>
   result instanceof AIError
 
+/** Whether `key` is already open with the same tool identity and execution mode. */
+export const isOpen = <K extends StreamKey>(
+  tools: State<K>,
+  key: K,
+  tool: Pick<PendingTool, "id" | "name" | "providerExecuted">,
+): boolean => {
+  const current = tools[key]
+  if (!current) return false
+  return (
+    current.id === tool.id &&
+    current.name === tool.name &&
+    Boolean(current.providerExecuted) === Boolean(tool.providerExecuted)
+  )
+}
+
 /**
  * Register a tool call whose start event arrived before any argument deltas.
  * Used by Anthropic `content_block_start`, Bedrock `contentBlockStart`, and

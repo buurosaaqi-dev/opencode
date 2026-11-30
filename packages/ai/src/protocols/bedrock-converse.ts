@@ -709,6 +709,10 @@ const step = (state: ParserState, event: BedrockEvent) =>
   Effect.gen(function* () {
     if (event.contentBlockStart?.start?.toolUse) {
       const index = event.contentBlockStart.contentBlockIndex
+      const toolUse = event.contentBlockStart.start.toolUse
+      if (ToolStream.isOpen(state.tools, index, { id: toolUse.toolUseId, name: toolUse.name })) {
+        return [state, []] as const
+      }
       const events: LLMEvent[] = []
       const lifecycle = Lifecycle.stepStart(state.lifecycle, events)
       return [
@@ -716,15 +720,15 @@ const step = (state: ParserState, event: BedrockEvent) =>
           ...state,
           lifecycle,
           tools: ToolStream.start(state.tools, index, {
-            id: event.contentBlockStart.start.toolUse.toolUseId,
-            name: event.contentBlockStart.start.toolUse.name,
+            id: toolUse.toolUseId,
+            name: toolUse.name,
           }),
         },
         [
           ...events,
           LLMEvent.toolInputStart({
-            id: event.contentBlockStart.start.toolUse.toolUseId,
-            name: event.contentBlockStart.start.toolUse.name,
+            id: toolUse.toolUseId,
+            name: toolUse.name,
           }),
         ],
       ] as const

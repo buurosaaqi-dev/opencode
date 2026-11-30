@@ -660,3 +660,51 @@ test("content-filter failure explains the refusal when the provider gives a reas
     },
   })
 })
+
+test("ignores repeated tool-input-start while open with matching identity and preserves deltas", async () => {
+  const { published, publisher } = capture()
+  await Effect.runPromise(
+    Effect.forEach(
+      [
+        LLMEvent.toolInputStart({ id: "toolu_dup_1", name: "read" }),
+        LLMEvent.toolInputStart({ id: "toolu_dup_1", name: "read" }),
+        LLMEvent.toolInputDelta({ id: "toolu_dup_1", name: "read", text: '{"path":' }),
+        LLMEvent.toolInputStart({ id: "toolu_dup_1", name: "read" }),
+        LLMEvent.toolInputDelta({ id: "toolu_dup_1", name: "read", text: '"pixel.png"}' }),
+        LLMEvent.toolInputEnd({ id: "toolu_dup_1", name: "read" }),
+        LLMEvent.toolCall({ id: "toolu_dup_1", name: "read", input: { path: "pixel.png" } }),
+      ],
+      publisher.publish,
+      { discard: true },
+    ),
+  )
+
+  expect(published.filter((event) => event.type === "session.tool.input.started.1")).toHaveLength(1)
+  expect(published.find((event) => event.type === "session.tool.input.ended.1")?.data).toMatchObject({
+    id: "toolu_dup_1",
+    text: '{"path":"pixel.png"}',
+  })
+  expect(published.find((event) => event.type === "session.tool.called.1")?.data).toMatchObject({
+    id: "toolu_dup_1",
+    input: { path: "pixel.png" },
+  })
+})
+
+test("dies when a repeated tool-input-start changes name or arrives after closeout", async () => {
+  const mismatch = capture()
+  await Effect.runPromise(mismatch.publisher.publish(LLMEvent.toolInputStart({ id: "toolu_mismatch", name: "read" })))
+  const mismatchExit = await Effect.runPromiseExit(
+    mismatch.publisher.publish(LLMEvent.toolInputStart({ id: "toolu_mismatch", name: "edit" })),
+  )
+  if (!Exit.isFailure(mismatchExit)) throw new Error("Expected name-change repeat to fail")
+  expect(Cause.pretty(mismatchExit.cause)).toContain("Tool input name changed for toolu_mismatch: read -> edit")
+
+  const closed = capture()
+  await Effect.runPromise(closed.publisher.publish(LLMEvent.toolInputStart({ id: "toolu_closed", name: "read" })))
+  await Effect.runPromise(closed.publisher.publish(LLMEvent.toolInputEnd({ id: "toolu_closed", name: "read" })))
+  const closedExit = await Effect.runPromiseExit(
+    closed.publisher.publish(LLMEvent.toolInputStart({ id: "toolu_closed", name: "read" })),
+  )
+  if (!Exit.isFailure(closedExit)) throw new Error("Expected post-end repeat to fail")
+  expect(Cause.pretty(closedExit.cause)).toContain("Duplicate tool input start: toolu_closed")
+})
